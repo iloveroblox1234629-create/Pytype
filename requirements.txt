@@ -1,0 +1,15 @@
+# AutoTyper Pro Dependencies
+#
+# Core requirements:
+pynput
+
+# Optional features (uncomment as needed):
+# keyboard        # For global hotkeys (F9/F10)
+# pystray         # For system tray support
+# pillow          # Required by pystray for image processing
+
+# Note: tkinter is required but usually comes with Python.
+# On some Linux systems, you may need to install it via:
+#   sudo apt-get install python3-tk  (Debian/Ubuntu)
+#   sudo dnf install python3-tkinter (Fedora)
+#   sudo pacman -S tk                (Arch Linux)
