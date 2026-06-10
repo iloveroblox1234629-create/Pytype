@@ -8,7 +8,6 @@ Run with: python main.py
 import tkinter as tk
 from gui.app import AutoTyperPro
 from config import BG, TEXT
-from utils.tray import TRAY_AVAILABLE
 
 
 def main():
@@ -18,7 +17,7 @@ def main():
     app = AutoTyperPro(root)
 
     # Start minimized to tray if configured
-    if TRAY_AVAILABLE and app.config_manager.get("tray", True):
+    if app.tray_started:
         root.withdraw()
 
     root.mainloop()

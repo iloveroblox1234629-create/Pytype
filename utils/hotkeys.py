@@ -2,9 +2,6 @@
 hotkeys.py — Global hotkey management for AutoTyper Pro.
 """
 
-import sys
-import subprocess
-
 # Try to import keyboard for hotkeys
 try:
     import keyboard
@@ -21,18 +18,6 @@ class HotkeyManager:
         self.start_pause_callback = start_pause_callback
         self.stop_callback = stop_callback
         self.registered = False
-        self._ensure_keyboard_module()
-
-    def _ensure_keyboard_module(self):
-        """Ensure keyboard module is installed."""
-        global HOTKEYS_AVAILABLE
-        if not HOTKEYS_AVAILABLE:
-            try:
-                subprocess.check_call([sys.executable, "-m", "pip", "install", "keyboard", "-q"])
-                import keyboard
-                HOTKEYS_AVAILABLE = True
-            except Exception:
-                pass
 
     def register(self):
         """Register global hotkeys."""
