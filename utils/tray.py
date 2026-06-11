@@ -3,7 +3,6 @@ tray.py — System tray support for AutoTyper Pro.
 """
 
 import sys
-import subprocess
 import threading
 from config import BG, ACCENT, TEXT
 
@@ -25,19 +24,6 @@ class TrayManager:
         self.hide_callback = hide_callback
         self.quit_callback = quit_callback
         self.icon = None
-        self._ensure_tray_modules()
-
-    def _ensure_tray_modules(self):
-        """Ensure pystray and pillow are installed."""
-        global TRAY_AVAILABLE
-        if not TRAY_AVAILABLE:
-            try:
-                subprocess.check_call([sys.executable, "-m", "pip", "install", "pystray", "pillow", "-q"])
-                import pystray
-                from PIL import Image, ImageDraw
-                TRAY_AVAILABLE = True
-            except Exception:
-                pass
 
     def _create_icon_image(self):
         """Create a simple tray icon."""
@@ -48,7 +34,7 @@ class TrayManager:
         return image
 
     def start(self):
-        """Start the system tray icon in a background thread."""
+        """Start the system tray icon."""
         if not TRAY_AVAILABLE:
             return False
         
@@ -67,10 +53,18 @@ class TrayManager:
                 menu
             )
             
-            threading.Thread(target=self.icon.run, daemon=True).start()
+            if sys.platform == "darwin":
+                if not hasattr(self.icon, "run_detached"):
+                    print("Warning: pystray does not support detached macOS tray integration. System tray disabled.")
+                    self.icon = None
+                    return False
+                self.icon.run_detached()
+            else:
+                threading.Thread(target=self.icon.run, daemon=True).start()
             return True
         except Exception as e:
             print(f"Warning: Could not start tray icon: {e}")
+            self.icon = None
             return False
 
     def stop(self):

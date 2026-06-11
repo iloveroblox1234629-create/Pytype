@@ -17,7 +17,6 @@ Requirements: pynput, keyboard (for hotkeys) → pip install pynput keyboard
 """
 
 import sys
-import subprocess
 import threading
 import time
 import random
@@ -44,41 +43,11 @@ except ImportError:
     print("Note: 'pystray' and 'Pillow' not found. System tray disabled. Install with: pip install pystray pillow")
 
 
-# ── Auto-install dependencies ────────────────────────────────────────────────
-def _install_package(package):
-    try:
-        subprocess.check_call([sys.executable, "-m", "pip", "install", package, "-q"])
-        return True
-    except Exception:
-        return False
-
-
-# Ensure required packages are available
-if not HOTKEYS_AVAILABLE:
-    _install_package("keyboard")
-    try:
-        import keyboard
-        HOTKEYS_AVAILABLE = True
-    except ImportError:
-        pass
-
-if not TRAY_AVAILABLE:
-    _install_package("pystray")
-    _install_package("pillow")
-    try:
-        import pystray
-        from PIL import Image, ImageDraw
-        TRAY_AVAILABLE = True
-    except ImportError:
-        pass
-
-
 try:
     from pynput.keyboard import Controller, Key
 except ImportError:
-    print("Installing pynput…")
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "pynput", "-q"])
-    from pynput.keyboard import Controller, Key
+    print("Error: 'pynput' is required. Install dependencies with: python -m pip install -r requirements.txt")
+    raise
 
 
 # ── Colour palette ───────────────────────────────────────────────────────────
@@ -112,6 +81,7 @@ class AutoTyperPro:
         self.snippets    = self._load_snippets()
         self.hotkeys_registered = False
         self.tray_icon   = None
+        self.tray_started = False
 
         # Configuration
         self.config_file = os.path.join(os.path.expanduser("~"), ".autotyper_pro_config")
@@ -568,9 +538,22 @@ class AutoTyperPro:
     def _load_snippets(self):
         try:
             with open(self._get_snippets_file(), 'r') as f:
-                return json.load(f)
+                snippets = json.load(f)
+                return snippets if isinstance(snippets, list) else []
         except (FileNotFoundError, json.JSONDecodeError):
             return []
+
+    def _snippet_text(self, snippet):
+        if isinstance(snippet, dict):
+            return str(snippet.get("text", ""))
+        return str(snippet)
+
+    def _replace_snippet_text(self, index, text):
+        current = self.snippets[index]
+        if isinstance(current, dict):
+            self.snippets[index] = {**current, "text": text}
+        else:
+            self.snippets[index] = text
 
     def _save_snippets(self):
         try:
@@ -583,8 +566,9 @@ class AutoTyperPro:
         self.snippets_listbox.delete(0, tk.END)
         for i, snippet in enumerate(self.snippets):
             # Show first line or first 50 chars
-            preview = snippet.split('\n')[0][:50]
-            if len(snippet) > 50 or '\n' in snippet:
+            snippet_text = self._snippet_text(snippet)
+            preview = snippet_text.split('\n')[0][:50]
+            if len(snippet_text) > 50 or '\n' in snippet_text:
                 preview += "..."
             self.snippets_listbox.insert(tk.END, f"{i+1}. {preview}")
 
@@ -606,7 +590,7 @@ class AutoTyperPro:
             return
         
         index = selection[0]
-        current_text = self.snippets[index]
+        current_text = self._snippet_text(self.snippets[index])
         
         # Create edit dialog
         dialog = tk.Toplevel(self.root)
@@ -633,7 +617,7 @@ class AutoTyperPro:
 
         def save_edit():
             new_text = text_area.get("1.0", "end-1c")
-            self.snippets[index] = new_text
+            self._replace_snippet_text(index, new_text)
             self._save_snippets()
             self._refresh_snippets_list()
             dialog.destroy()
@@ -662,7 +646,7 @@ class AutoTyperPro:
             return
         
         index = selection[0]
-        snippet_text = self.snippets[index]
+        snippet_text = self._snippet_text(self.snippets[index])
         
         # Clear current text and insert snippet
         self.text_area.delete("1.0", "end")
@@ -937,29 +921,41 @@ class AutoTyperPro:
 
     # ── System tray ──────────────────────────────────────────────────────────
     def _setup_tray(self):
-        if not TRAY_AVAILABLE:
+        if not TRAY_AVAILABLE or not self.config.get("tray", True):
             return
-        
-        # Create a simple icon
-        image = Image.new('RGB', (64, 64), color=BG)
-        dc = ImageDraw.Draw(image)
-        dc.rectangle([16, 16, 48, 48], fill=ACCENT)
-        dc.text((20, 25), "⌨", fill=TEXT)
-        
-        menu = pystray.Menu(
-            pystray.MenuItem("Show", self._show_window, default=True),
-            pystray.MenuItem("Hide", self._hide_window),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Quit", self._quit_app)
-        )
-        
-        self.tray_icon = pystray.Icon("AutoTyper Pro", image, "AutoTyper Pro", menu)
-        
-        # Start tray icon in background thread
-        threading.Thread(target=self.tray_icon.run, daemon=True).start()
-        
-        # Handle window close event
-        self.root.protocol("WM_DELETE_WINDOW", self._on_closing)
+
+        try:
+            # Create a simple icon
+            image = Image.new('RGB', (64, 64), color=BG)
+            dc = ImageDraw.Draw(image)
+            dc.rectangle([16, 16, 48, 48], fill=ACCENT)
+            dc.text((20, 25), "⌨", fill=TEXT)
+
+            menu = pystray.Menu(
+                pystray.MenuItem("Show", self._show_window, default=True),
+                pystray.MenuItem("Hide", self._hide_window),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Quit", self._quit_app)
+            )
+
+            self.tray_icon = pystray.Icon("AutoTyper Pro", image, "AutoTyper Pro", menu)
+
+            if sys.platform == "darwin":
+                if not hasattr(self.tray_icon, "run_detached"):
+                    print("Warning: pystray does not support detached macOS tray integration. System tray disabled.")
+                    self.tray_icon = None
+                    return
+                self.tray_icon.run_detached()
+            else:
+                threading.Thread(target=self.tray_icon.run, daemon=True).start()
+            self.tray_started = True
+
+            # Handle window close event
+            self.root.protocol("WM_DELETE_WINDOW", self._on_closing)
+        except Exception as e:
+            print(f"Warning: Could not start tray icon: {e}")
+            self.tray_icon = None
+            self.tray_started = False
 
     def _show_window(self):
         self.root.after(0, self._show_window_async)
@@ -976,7 +972,7 @@ class AutoTyperPro:
         self.root.after(0, self._destroy_app)
 
     def _on_closing(self):
-        if TRAY_AVAILABLE and self.tray_var.get():
+        if self.tray_started and self.tray_var.get():
             self._hide_window()
         else:
             self._destroy_app()
@@ -995,7 +991,7 @@ def main() -> None:
     app = AutoTyperPro(root)
     
     # Start minimized to tray if configured
-    if TRAY_AVAILABLE and app.config.get("tray", True):
+    if app.tray_started:
         root.withdraw()
     
     root.mainloop()

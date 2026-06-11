@@ -47,6 +47,7 @@ class AutoTyperPro:
             hide_callback=self._hide_window,
             quit_callback=self._quit_app
         )
+        self.tray_started = False
 
         # State
         self.live_wpm_var = tk.StringVar(value="")
@@ -154,8 +155,9 @@ class AutoTyperPro:
     def _setup_tray(self) -> None:
         """Setup system tray."""
         if self.tray_manager.is_available() and self.config_manager.get("tray", True):
-            self.tray_manager.start()
-            self.root.protocol("WM_DELETE_WINDOW", self._on_closing)
+            self.tray_started = self.tray_manager.start()
+            if self.tray_started:
+                self.root.protocol("WM_DELETE_WINDOW", self._on_closing)
 
     def _hotkey_start_pause(self) -> None:
         """Handle F9 hotkey for start/pause."""
@@ -192,7 +194,7 @@ class AutoTyperPro:
 
     def _on_closing(self) -> None:
         """Handle window close event."""
-        if self.tray_manager.is_available() and self.config_manager.get("tray", True):
+        if self.tray_started:
             self._hide_window()
         else:
             self._destroy_app()

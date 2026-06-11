@@ -11,6 +11,7 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config import *
+from utils.templates import render_template_with_cursor
 
 
 class TypingTab:
@@ -21,6 +22,7 @@ class TypingTab:
         self.config_manager = config_manager
         self.typing_worker = typing_worker
         self.live_wpm_var = live_wpm_var
+        self._save_defaults_after_id = None
 
         self.frame = tk.Frame(parent, bg=BG)
         self._build_ui()
@@ -100,6 +102,7 @@ class TypingTab:
             style="Speed.Horizontal.TScale",
         )
         self.speed_slider.pack(fill="x", pady=(4, 2))
+        self._update_wpm_label(self.wpm_var.get())
 
         range_row = tk.Frame(sc, bg=CARD)
         range_row.pack(fill="x")
@@ -191,8 +194,13 @@ class TypingTab:
         self._btn(btn_row, "✕  Clear", CARD, self._clear,
                   fg=MUTED).pack(side="left")
 
+        self._btn(btn_row, "Preview", BLUE, self._preview_rendered,
+                  width=8).pack(side="left", padx=5)
+
         self._btn(btn_row, "⎘  Copy back", CARD, self._copy_back,
                   fg=MUTED).pack(side="right")
+
+        self._watch_typing_defaults()
 
     def _card(self, parent):
         """Create a card frame."""
@@ -263,6 +271,11 @@ class TypingTab:
         """Handle slider change."""
         wpm = int(float(val))
         self.wpm_var.set(wpm)
+        self._update_wpm_label(wpm)
+        self._update_char_count()  # Update ETA when WPM changes
+
+    def _update_wpm_label(self, wpm):
+        """Update the speed label."""
         if wpm <= 30:
             tag = "🐢 Slow"
         elif wpm <= 80:
@@ -274,7 +287,33 @@ class TypingTab:
         else:
             tag = "🚀 Turbo"
         self.wpm_label.config(text=f"{wpm} WPM  {tag}")
-        self._update_char_count()  # Update ETA when WPM changes
+
+    def _watch_typing_defaults(self):
+        """Persist typing controls when the user changes them."""
+        for variable in (
+            self.wpm_var,
+            self.delay_var,
+            self.variation_var,
+            self.special_keys_var,
+        ):
+            variable.trace_add("write", lambda *_args: self._queue_save_typing_defaults())
+
+    def _queue_save_typing_defaults(self):
+        """Debounce config writes while controls are changing."""
+        if self._save_defaults_after_id is not None:
+            self.frame.after_cancel(self._save_defaults_after_id)
+        self._save_defaults_after_id = self.frame.after(300, self._save_typing_defaults)
+
+    def _save_typing_defaults(self, _event=None):
+        """Save current typing controls to config."""
+        self._save_defaults_after_id = None
+        self.config_manager.update({
+            "wpm": self.wpm_var.get(),
+            "delay": self.delay_var.get(),
+            "variation": self.variation_var.get(),
+            "special_keys": self.special_keys_var.get(),
+        })
+        self.config_manager.save()
 
     # ── Button actions ───────────────────────────────────────────────────────
     def _clear(self):
@@ -292,10 +331,43 @@ class TypingTab:
         else:
             messagebox.showwarning("Nothing to copy", "No text to copy.")
 
+    def _render_text(self):
+        """Render template placeholders from the current text area."""
+        return render_template_with_cursor(self._get_text(), clipboard_getter=self.frame.clipboard_get)
+
+    def _preview_rendered(self):
+        """Show rendered text without starting the typing worker."""
+        rendered = self._render_text()
+        if not rendered.text.strip():
+            messagebox.showwarning("No text", "Please paste some text into the box first.")
+            return
+
+        preview = tk.Toplevel(self.frame)
+        preview.title("Rendered Preview")
+        preview.geometry("560x420")
+        preview.configure(bg=BG)
+        preview.transient(self.frame)
+
+        tk.Label(preview, text="Rendered text",
+                 font=("Segoe UI", 10, "bold"), bg=BG, fg=TEXT).pack(anchor="w", padx=20, pady=(14, 5))
+        text_area = tk.Text(preview, font=("Consolas", 11),
+                            bg=SURFACE, fg=TEXT,
+                            insertbackground=ACCENT,
+                            relief="flat", bd=0,
+                            wrap="word",
+                            padx=10, pady=8)
+        text_area.pack(fill="both", expand=True, padx=20, pady=5)
+        text_area.insert("1.0", rendered.text)
+        text_area.config(state="disabled")
+
+        self._btn(preview, "Close", CARD, preview.destroy,
+                  fg=MUTED, width=8).pack(anchor="e", padx=20, pady=12)
+
     def _start(self):
         """Start typing."""
-        text = self._get_text()
-        if not text.strip():
+        self._save_typing_defaults()
+        rendered = self._render_text()
+        if not rendered.text.strip():
             messagebox.showwarning("No text", "Please paste some text into the box first.")
             return
 
@@ -306,13 +378,14 @@ class TypingTab:
 
         # Start typing worker
         self.typing_worker.start(
-            text=text,
+            text=rendered.text,
             wpm=self.wpm_var.get(),
             delay=self.delay_var.get(),
             variation=self.variation_var.get(),
             special_keys=self.special_keys_var.get(),
             burst_range=self.config_manager.get("burst_range", DEFAULT_BURST_RANGE),
-            burst_length=self.config_manager.get("burst_length", DEFAULT_BURST_LENGTH)
+            burst_length=self.config_manager.get("burst_length", DEFAULT_BURST_LENGTH),
+            cursor_offset=rendered.cursor_offset,
         )
 
     def _pause(self):
@@ -333,7 +406,9 @@ class TypingTab:
 
     def set_text(self, text):
         """Set text in the text area (for snippets)."""
+        if getattr(self, "_has_placeholder", False):
+            self._has_placeholder = False
+            self.text_area.config(fg=TEXT)
         self.text_area.delete("1.0", "end")
         self.text_area.insert("1.0", text)
-        self._clear_placeholder()
         self._update_char_count()

@@ -11,6 +11,9 @@ The current app is implemented as **AutoTyper Pro** in the codebase.
 - Pause, resume, and stop controls
 - Optional global hotkeys with `keyboard`
 - Optional system tray support with `pystray` and `pillow`
+- Searchable snippets with titles, triggers, tags, and JSON import/export
+- Snippet template placeholders: `{date}`, `{time}`, `{datetime}`, `{clipboard}`, `{cursor}`
+- Rendered text preview and remembered typing defaults
 - Local config and snippet storage in the user's home directory
 
 ## Requirements
@@ -54,4 +57,3 @@ Pytype stores runtime data outside the repository:
 ## License
 
 This project is licensed under the GNU General Public License v3.0. See `LICENSE`.
-

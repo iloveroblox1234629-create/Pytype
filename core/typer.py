@@ -21,7 +21,7 @@ class TypingWorker:
         self.status_callback = status_callback
         self.finish_callback = finish_callback
 
-    def start(self, text, wpm, delay, variation, special_keys, burst_range, burst_length):
+    def start(self, text, wpm, delay, variation, special_keys, burst_range, burst_length, cursor_offset=0):
         """Start typing the given text with the specified parameters."""
         if self.is_typing:
             return
@@ -33,7 +33,7 @@ class TypingWorker:
 
         threading.Thread(
             target=self._type_worker,
-            args=(text, wpm, delay, variation, special_keys, burst_range, burst_length),
+            args=(text, wpm, delay, variation, special_keys, burst_range, burst_length, cursor_offset),
             daemon=True
         ).start()
 
@@ -56,7 +56,7 @@ class TypingWorker:
         self.stop_event.set()
         self.pause_event.clear()  # Ensure not paused when stopping
 
-    def _type_worker(self, text, wpm, delay, variation, special_keys, burst_range, burst_length):
+    def _type_worker(self, text, wpm, delay, variation, special_keys, burst_range, burst_length, cursor_offset):
         """Worker thread that performs the typing."""
         # Countdown
         for remaining in range(delay, 0, -1):
@@ -163,6 +163,13 @@ class TypingWorker:
                 self._set_status(f"LIVE_WPM:{live}", "accent")
 
             time.sleep(char_delay)
+
+        for _ in range(max(0, cursor_offset)):
+            try:
+                self.keyboard.press(Key.left)
+                self.keyboard.release(Key.left)
+            except Exception:
+                break
 
         self._finish(f"✓ Done! Typed {total} chars at ~{base_wpm} WPM.")
 
